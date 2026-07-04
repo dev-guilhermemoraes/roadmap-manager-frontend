@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Learning Roadmap Manager</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', sans-serif; }
+        body { background-color: #0d0d0d; color: #e0e0e0; height: 100vh; display: grid; grid-template-rows: 56px 1fr; grid-template-columns: 220px 1fr; }
+        .topbar { grid-column: 1 / -1; background: #111; border-bottom: 1px solid #b967ff; display: flex; align-items: center; padding: 0 24px; gap: 12px; }
+        .topbar h1 { font-size: 18px; color: #b967ff; font-weight: 600; letter-spacing: 1px; }
+        .topbar span { font-size: 12px; color: #666; }
+        .sidebar { background: #111; border-right: 1px solid #1a1a1a; padding: 24px 0; }
+        .nav-item { display: flex; align-items: center; gap: 10px; padding: 12px 20px; font-size: 13px; color: #888; cursor: pointer; border-left: 3px solid transparent; transition: all 0.2s; }
+        .nav-item:hover { background: #1a1a1a; color: #e0e0e0; }
+        .nav-item.active { color: #b967ff; border-left-color: #b967ff; background: #1a1a1a; }
+        .main { background: #0d0d0d; padding: 28px; overflow-y: auto; }
+        .main h2 { font-size: 16px; color: #b967ff; margin-bottom: 20px; letter-spacing: 1px; }
+        .cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+        .card { background: #111; border: 1px solid #2a2a2a; border-radius: 10px; padding: 16px; cursor: pointer; transition: border-color 0.2s; }
+        .card:hover { border-color: #b967ff; }
+        .card h3 { font-size: 14px; color: #e0e0e0; margin-bottom: 6px; }
+        .card p { font-size: 12px; color: #666; margin-bottom: 12px; }
+        .badge { font-size: 10px; padding: 3px 10px; border-radius: 99px; font-weight: 500; }
+        .badge-todo { background: #1a1a1a; color: #888; }
+        .badge-progress { background: #2a1a00; color: #ffaa00; }
+        .badge-done { background: #0a1a0a; color: #44ff88; }
+        .form-group { margin-bottom: 16px; }
+        .form-group label { display: block; font-size: 12px; color: #888; margin-bottom: 6px; }
+        .form-group input, .form-group textarea { width: 100%; background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 6px; padding: 10px 12px; color: #e0e0e0; font-size: 13px; outline: none; }
+        .form-group input:focus, .form-group textarea:focus { border-color: #b967ff; }
+        .btn { padding: 10px 20px; border-radius: 6px; border: none; font-size: 13px; cursor: pointer; font-weight: 500; }
+        .btn-primary { background: #b967ff; color: #0d0d0d; }
+        .btn-primary:hover { background: #a050ee; }
+        .btn-danger { background: transparent; color: #ff4466; border: 1px solid #ff4466; }
+        .btn-danger:hover { background: #1a0010; }
+    </style>
+</head>
+<body>
+
+<div class="topbar">
+    <h1>⬡ LEARNING ROADMAP MANAGER</h1>
+    <span>gerencie seus caminhos de aprendizado</span>
+</div>
+
+<div class="sidebar">
+    <div class="nav-item active" onclick="setActive(this); showView('roadmaps'); carregarRoadmaps()">▦ Meus Roadmaps</div>
+    <div class="nav-item" onclick="setActive(this); showView('novo-roadmap')">＋ Novo Roadmap</div>
+    <div class="nav-item" onclick="setActive(this); showView('topicos')">◈ Tópicos</div>
+</div>
+
+<div class="main">
+
+    <div id="view-roadmaps">
+        <h2>MEUS ROADMAPS</h2>
+        <div class="cards-grid" id="roadmaps-grid"></div>
+    </div>
+
+    <div id="view-novo-roadmap" style="display:none">
+        <h2>NOVO ROADMAP</h2>
+        <div class="form-group">
+            <label>Nome do roadmap</label>
+            <input type="text" id="input-nome" placeholder="ex: Become a Data Scientist">
+        </div>
+        <div class="form-group">
+            <label>Descrição</label>
+            <textarea id="input-desc" rows="3" placeholder="Sobre o que é esse roadmap?"></textarea>
+        </div>
+        <button class="btn btn-primary" onclick="criarRoadmap()">Criar Roadmap</button>
+    </div>
+
+    <div id="view-topicos" style="display:none">
+        <h2 id="topicos-titulo">TÓPICOS</h2>
+        <div class="form-group" style="margin-bottom:24px">
+            <label>Nome do tópico</label>
+            <input type="text" id="input-topico" placeholder="ex: Python basics">
+            <br><br>
+            <button class="btn btn-primary" onclick="criarTopico()">Adicionar Tópico</button>
+        </div>
+        <div class="cards-grid" id="topicos-grid"></div>
+    </div>
+
+</div>
+
+<script>
+
+const API = 'http://127.0.0.1:5000';
+let roadmapAtivo = null;
+let roadmapAtivoNome = null;
+
+function setActive(el) {
+    document.querySelectorAll('.nav-item').forEach(i => i.classList.remove('active'));
+    el.classList.add('active');
+}
+
+function showView(view) {
+    document.getElementById('view-roadmaps').style.display = 'none';
+    document.getElementById('view-novo-roadmap').style.display = 'none';
+    document.getElementById('view-topicos').style.display = 'none';
+    document.getElementById('view-' + view).style.display = 'block';
+}
+
+async function carregarSubtopicos(topicId) {
+    const res = await fetch(`${API}/subtopics/${topicId}`);
+    return await res.json();
+}
+
+async function criarSubtopico(topicId) {
+    const input = document.getElementById(`new-sub-${topicId}`);
+    const nome = input.value.trim();
+    if (!nome) return;
+    
+    await fetch(`${API}/subtopic`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: nome, topic_id: topicId })
+    });
+    
+    input.value = '';
+    await recarregarTopicos();
+}
+
+async function toggleSubtopico(subId, done) {
+    await fetch(`${API}/subtopic/${subId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ done: done ? 1 : 0 })
+    });
+    await recarregarTopicos();
+}
+
+async function deletarSubtopico(subId) {
+    await fetch(`${API}/subtopic/${subId}`, { method: 'DELETE' });
+    await recarregarTopicos();
+}
+
+async function carregarRoadmaps() {
+    const res = await fetch(`${API}/roadmaps`);
+    const roadmaps = await res.json();
+    const grid = document.getElementById('roadmaps-grid');
+    grid.innerHTML = '';
+    if (roadmaps.length === 0) {
+        grid.innerHTML = '<p style="color:#666">Nenhum roadmap ainda. Crie o primeiro!</p>';
+        return;
+    }
+    
+    for (const r of roadmaps) {
+        const resTopicos = await fetch(`${API}/topics/${r.id}`);
+        const topicos = await resTopicos.json();
+        
+        let progressoMedio = 0;
+        if (topicos.length > 0) {
+            const soma = topicos.reduce((acc, t) => acc + (t.progress || 0), 0);
+            progressoMedio = Math.round(soma / topicos.length);
+        }
+        
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+            <h3>${r.name}</h3>
+            <p>${r.description || 'Sem descrição'}</p>
+            <div style="font-size:11px;color:#888;margin-bottom:4px">Progresso geral: ${progressoMedio}%</div>
+            <div style="height:6px;background:#1a1a1a;border-radius:99px;margin-bottom:12px">
+                <div style="height:6px;background:#b967ff;border-radius:99px;width:${progressoMedio}%"></div>
+            </div>
+            <div style="font-size:11px;color:#666;margin-bottom:10px">${topicos.length} tópico${topicos.length !== 1 ? 's' : ''}</div>
+            <div style="display:flex; gap:8px">
+                <button class="btn btn-primary" style="font-size:11px;padding:6px 12px"
+                    onclick="verTopicos(${r.id}, '${r.name}')">Ver Tópicos</button>
+                <button class="btn btn-danger" style="font-size:11px;padding:6px 12px"
+                    onclick="deletarRoadmap(${r.id})">Deletar</button>
+            </div>
+        `;
+        grid.appendChild(card);
+    }
+}
+
+async function criarRoadmap() {
+    const nome = document.getElementById('input-nome').value;
+    const desc = document.getElementById('input-desc').value;
+    if (!nome) { alert('Nome é obrigatório!'); return; }
+    await fetch(`${API}/roadmap`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: nome, description: desc })
+    });
+    document.getElementById('input-nome').value = '';
+    document.getElementById('input-desc').value = '';
+    await carregarRoadmaps();
+    showView('roadmaps');
+}
+
+async function deletarRoadmap(id) {
+    if (!confirm('Deletar este roadmap e todos os seus tópicos?')) return;
+    await fetch(`${API}/roadmap/${id}`, { method: 'DELETE' });
+    await carregarRoadmaps();
+}
+
+async function verTopicos(id, nome) {
+    roadmapAtivo = id;
+    roadmapAtivoNome = nome;
+    document.getElementById('topicos-titulo').textContent = `TÓPICOS — ${nome.toUpperCase()}`;
+    setActive(document.querySelectorAll('.nav-item')[2]);
+    showView('topicos');
+    await recarregarTopicos();
+}
+
+async function recarregarTopicos() {
+    const res = await fetch(`${API}/topics/${roadmapAtivo}`);
+    const topicos = await res.json();
+    const grid = document.getElementById('topicos-grid');
+    grid.innerHTML = '';
+    
+    if (topicos.length === 0) {
+        grid.innerHTML = '<p style="color:#666">Nenhum tópico ainda. Adicione o primeiro!</p>';
+        return;
+    }
+    
+    for (const t of topicos) {
+        const subtopicos = await carregarSubtopicos(t.id);
+        const badgeClass = t.status === 'done' ? 'badge-done' : t.status === 'in progress' ? 'badge-progress' : 'badge-todo';
+        
+        let subtopicosHTML = '';
+        subtopicos.forEach(s => {
+            subtopicosHTML += `
+                <div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #1a1a1a">
+                    <input type="checkbox" ${s.done ? 'checked' : ''} 
+                        onchange="toggleSubtopico(${s.id}, this.checked)"
+                        style="accent-color:#b967ff;cursor:pointer">
+                    <span style="flex:1;font-size:12px;color:${s.done ? '#666' : '#e0e0e0'};text-decoration:${s.done ? 'line-through' : 'none'}">${s.name}</span>
+                    <button onclick="deletarSubtopico(${s.id})" 
+                        style="background:transparent;border:none;color:#ff4466;cursor:pointer;font-size:14px;padding:0 4px">×</button>
+                </div>
+            `;
+        });
+        
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+            <h3>${t.name}</h3>
+            <span class="badge ${badgeClass}">${t.status}</span>
+            <div style="margin-top:10px">
+                <div style="font-size:11px;color:#888;margin-bottom:4px">Progresso: ${t.progress || 0}%</div>
+                <div style="height:4px;background:#1a1a1a;border-radius:99px;margin-bottom:10px">
+                    <div style="height:4px;background:#b967ff;border-radius:99px;width:${t.progress || 0}%"></div>
+                </div>
+                ${t.comment ? `<p style="font-size:11px;color:#888;margin-bottom:10px;font-style:italic">"${t.comment}"</p>` : ''}
+            </div>
+            
+            <div style="margin-top:12px;padding-top:12px;border-top:1px solid #2a2a2a">
+                <div style="font-size:11px;color:#888;margin-bottom:6px;text-transform:uppercase;letter-spacing:1px">Checklist</div>
+                ${subtopicosHTML || '<p style="font-size:11px;color:#444;font-style:italic">Sem itens ainda</p>'}
+                <div style="display:flex;gap:6px;margin-top:8px">
+                    <input type="text" id="new-sub-${t.id}" placeholder="Adicionar item..."
+                        style="flex:1;background:#1a1a1a;border:1px solid #2a2a2a;border-radius:6px;padding:6px 10px;color:#e0e0e0;font-size:11px;outline:none">
+                    <button onclick="criarSubtopico(${t.id})"
+                        style="background:#b967ff;color:#0d0d0d;border:none;border-radius:6px;padding:6px 12px;font-size:11px;cursor:pointer;font-weight:500">+</button>
+                </div>
+            </div>
+            
+            <div style="display:flex;flex-direction:column;gap:6px;margin-top:12px">
+                <input type="text" id="comment-${t.id}" 
+                    placeholder="Adicionar comentário..." 
+                    value="${t.comment || ''}"
+                    style="width:100%;background:#1a1a1a;border:1px solid #2a2a2a;border-radius:6px;padding:6px 10px;color:#e0e0e0;font-size:11px;outline:none">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                    <button class="btn btn-primary" style="font-size:11px;padding:6px 12px"
+                        onclick="atualizarComentario(${t.id})">Salvar comentário</button>
+                    <button class="btn btn-danger" style="font-size:11px;padding:6px 12px"
+                        onclick="deletarTopico(${t.id})">Deletar tópico</button>
+                </div>
+            </div>
+        `;
+        grid.appendChild(card);
+    }
+}
+
+async function criarTopico() {
+    const nome = document.getElementById('input-topico').value;
+    if (!nome) { alert('Nome é obrigatório!'); return; }
+    if (!roadmapAtivo) { alert('Selecione um roadmap primeiro!'); return; }
+    await fetch(`${API}/topic`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: nome, roadmap_id: roadmapAtivo })
+    });
+    document.getElementById('input-topico').value = '';
+    await recarregarTopicos();
+}
+
+async function atualizarStatus(id, status, progress, comment) {
+    await fetch(`${API}/topic/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+            status: status,
+            progress: parseInt(progress) || 0,
+            comment: comment || ''
+        })
+    });
+    await recarregarTopicos();
+}
+
+async function atualizarComentario(id) {
+    const comment = document.getElementById(`comment-${id}`).value;
+    await fetch(`${API}/topic/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ comment: comment })
+    });
+    await recarregarTopicos();
+}
+
+async function deletarTopico(id) {
+    if (!confirm('Deletar este tópico?')) return;
+    await fetch(`${API}/topic/${id}`, { method: 'DELETE' });
+    await recarregarTopicos();
+}
+
+carregarRoadmaps();
+
+
+
+</script>
+
+</body>
+</html>
